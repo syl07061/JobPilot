@@ -24,6 +24,11 @@ class DirectBossCollector(BrowserCollectorAdapter):
         self.detail_poll_interval = detail_poll_interval
         self.budget = BatchBudget(state_dir, limit=daily_limit)
 
+    async def return_to_workspace(self):
+        target = await self.discovery.select_workspace()
+        async with self.connection(target['webSocketDebuggerUrl']) as cdp:
+            await cdp.call('Page.bringToFront')
+
     async def filter_options(self, refresh=False, city=None):
         path=self.state_dir/(f'filter_options_{city}.json' if city else 'filter_options.json')
         if path.is_file() and not refresh:
@@ -96,10 +101,9 @@ class DirectBossCollector(BrowserCollectorAdapter):
         return detail_matches(page.get('detail'), job['url'])
 
     async def details_on_connection(self, cdp, jobs: list[dict], context: dict, stop: asyncio.Event,
-                                    on_page, budget: BatchBudget, batch: int):
+                                    on_page, budget: BatchBudget, batch: int, *, processed=0, total=None):
         """每个未获取JD的岗位最多点击一次；超时/访问限制立即结束整项任务。"""
-        processed = 0
-        total = len(jobs)
+        total = len(jobs) if total is None else total
         click_diagnostic=None
 
         async def report(page, job=None, status=None, code='', message=''):
@@ -275,22 +279,40 @@ class DirectBossCollector(BrowserCollectorAdapter):
                     raise CollectorError("load_failed", "未确认岗位列表加载完成；不能把空壳或未识别结构算作正常零结果。")
                 context = page.get("context", {})
                 known = {card["url"] for card in page["cards"]}
-                jobs = {card['url']: {'url': card['url'], 'title': card.get('observed_fields', {}).get('title'),
-                         'captured': card['url'] in captured or self.matches_detail(page, {'url': card['url'], 'title': card.get('observed_fields', {}).get('title')})}
-                        for card in page['cards']}
-                await on_page({**page, "batch": 1})
+                jobs = {}
+                processed = 0
                 pages_read = 1
 
-                async def finish(outcome, reason, message):
-                    await self.details_on_connection(cdp, list(jobs.values()), context, stop, on_page, budget, pages_read)
+                async def read_batch(snapshot, batch):
+                    nonlocal processed
+                    previous = set(jobs)
+                    for card in snapshot['cards']:
+                        job = jobs.setdefault(card['url'], {'url': card['url'],
+                            'title': card.get('observed_fields', {}).get('title'), 'captured': False})
+                        job['captured'] = job['captured'] or card['url'] in captured or self.matches_detail(snapshot, job)
+                    # 记录批次来源，再逐岗位保存列表字段及对应JD；失败后不推进后续岗位。
+                    await on_page({**snapshot, 'phase': 'list', 'cards': [], 'batch': batch})
+                    for card in snapshot['cards']:
+                        if stop.is_set():raise CollectorError('stopped', '用户已停止，保留已读取的完整岗位和当前部分结果。')
+                        await on_page({**snapshot, 'phase': 'list', 'cards': [card], 'batch': batch})
+                        if card['url'] in previous:continue
+                        previous.add(card['url'])
+                        job = jobs[card['url']]
+                        await self.details_on_connection(cdp, [job], context, stop, on_page, budget, batch,
+                                                         processed=processed, total=len(jobs))
+                        processed += 1
+                        job['captured'] = True
+
+                def finish(outcome, reason, message):
                     return {'outcome': outcome, 'reason_code': reason,
                             'message': message + f' 已完成{len(jobs)}个岗位的JD读取。'}
 
+                await read_batch(page, 1)
                 for batch in range(2, max_pages + 1):
                     if stop.is_set():
                         raise CollectorError("stopped", "用户已停止，保留已读取的结果。")
                     if page.get("explicit_end"):
-                        return await finish('exhausted', 'explicit_end', '页面明确没有更多职位，列表提前结束。')
+                        return finish('exhausted', 'explicit_end', '页面明确没有更多职位，列表提前结束。')
                     budget.reserve()
                     loaded = None
                     # 最多三次普通滚动，绝不靠修改page参数、合成网站事件或重复导航推进。
@@ -310,14 +332,11 @@ class DirectBossCollector(BrowserCollectorAdapter):
                             loaded = current
                             break
                         if current.get("explicit_end"):
-                            return await finish('exhausted', 'explicit_end', '页面明确没有更多职位，列表提前结束。')
+                            return finish('exhausted', 'explicit_end', '页面明确没有更多职位，列表提前结束。')
                     if loaded is None:
                         raise CollectorError("load_failed", "滚动后未确认新增一批岗位；保留已读取结果，不将重复列表算作下一页。")
                     page = loaded
                     pages_read = batch
                     known.update(card["url"] for card in page["cards"])
-                    for card in page['cards']:
-                        job = jobs.setdefault(card['url'], {'url': card['url'], 'title': card.get('observed_fields', {}).get('title'), 'captured': False})
-                        job['captured'] = job['captured'] or card['url'] in captured or self.matches_detail(page, job)
-                    await on_page({**page, "batch": batch})
-                return await finish('collected', 'requested_batches_and_details_read', f'已读取{pages_read}页/批次。')
+                    await read_batch(page, batch)
+                return finish('collected', 'requested_batches_and_details_read', f'已读取{pages_read}页/批次。')

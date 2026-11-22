@@ -10,7 +10,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 import httpx
-from pydantic import BaseModel,ConfigDict,Field
+from pydantic import BaseModel,ConfigDict,Field,ValidationError
 from pypdf import PdfReader
 from sqlalchemy import Column,Integer,String,Text,select,text
 from sqlalchemy.orm import Session
@@ -20,7 +20,10 @@ from app.services.resumes import Base,ResumeVersion
 
 
 class ParseError(Exception):
-    def __init__(self,code,message):self.code,self.message=code,message;super().__init__(message)
+    def __init__(self,code,message,*,detail=None,http_status=None):
+        self.code,self.message=code,message
+        self.detail,self.http_status=detail,http_status
+        super().__init__(message)
 
 
 class Item(BaseModel):
@@ -146,20 +149,24 @@ async def call_json_model(settings, system, document, schema):
                         known=mappings.get(error.get('code')) if isinstance(error,dict) else None
                     except (ValueError,AttributeError,TypeError):known=None
                     if known:
-                        raise ParseError(known[0],f'模型请求失败（HTTP {response.status_code}）：{known[1]}；未自动重试。')
+                        raise ParseError(known[0],f'模型请求失败（HTTP {response.status_code}）：{known[1]}；未自动重试。',http_status=response.status_code)
                     hint='请核对Base URL、账号可用的模型ID或ep接入点ID' if response.status_code==404 else '请检查模型配置、权限与服务额度'
-                    raise ParseError('model_http_error',f'模型请求失败（HTTP {response.status_code}），{hint}；未自动重试。')
+                    raise ParseError('model_http_error',f'模型请求失败（HTTP {response.status_code}），{hint}；未自动重试。',http_status=response.status_code)
                 raw=bytearray()
                 async for chunk in response.aiter_bytes():
                     raw.extend(chunk)
-                    if len(raw)>512*1024:raise ParseError('model_invalid_output','模型响应过大，未替换旧档案。')
+                    if len(raw)>512*1024:raise ParseError('model_invalid_output','模型响应过大，结果未采用。',detail='response_too_large')
         body=json.loads(raw)
         choice=body['choices'][0]
-        if choice.get('finish_reason')!='stop':raise ValueError('incomplete')
+        if choice.get('finish_reason')!='stop':
+            detail={'length':'output_truncated','content_filter':'content_filtered'}.get(choice.get('finish_reason'),'incomplete_response')
+            raise ParseError('model_invalid_output','模型未正常完成输出，结果未采用。',detail=detail)
         content=choice['message']['content']
         if not isinstance(content,str):raise ValueError('content')
-        return schema.model_validate_json(content)
+        return schema.model_validate(json.loads(content))
     except ParseError:raise
+    except json.JSONDecodeError:raise ParseError('model_invalid_output','模型返回的内容不是有效JSON，结果未采用。',detail='invalid_json') from None
+    except ValidationError:raise ParseError('model_invalid_output','模型返回的字段不符合要求，结果未采用。',detail='schema_mismatch') from None
     except httpx.TimeoutException:raise ParseError('model_timeout','模型请求超时，未自动重试，旧档案保持不变。') from None
     except httpx.HTTPError:raise ParseError('model_network_error','模型网络访问失败，未自动重试，旧档案保持不变。') from None
     except Exception:raise ParseError('model_invalid_output','模型未返回完整且有效的个人档案JSON，旧档案保持不变。') from None

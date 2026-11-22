@@ -1,8 +1,9 @@
 import asyncio
 import json
 from types import SimpleNamespace
+import pytest
 
-from app.services.ai_review import REVIEW_RULE_VERSION, Assessment, ReviewService
+from app.services.ai_review import REVIEW_RULE_VERSION, Assessment, ReviewService, review_failure
 from app.services.resume_parsing import ParseError
 
 
@@ -70,8 +71,24 @@ def test_review_ranks_all_scores_and_persists_exclusions(tmp_path):
         assert result["matches"][0]["employer"] == "拓竹科技"
         assert [job["id"] for job in result["excluded"]] == ["1", "2", "3", "5", "6"]
         assert result["excluded"][2]["company"] == "示例公司"
+        assert result["excluded"][2]["error_code"] == "model_timeout"
+        assert "超时" in result["excluded"][2]["reason"]
         assert len(result["matches"][0]["requirements"]) == 2
         assert result["matches"][1]["requirements"][0]["match"] == "简历未体现"
         assert result["excluded"][-1]["reason"] == "未识别到可评分的技术或硬性要求"
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize('error,code,detail,status', [
+    (ParseError('model_timeout','private-secret'), 'model_timeout', None, None),
+    (ParseError('model_http_error','private-secret',http_status=429), 'model_http_error', None, 429),
+    (ParseError('model_invalid_output','private-secret',detail='schema_mismatch'), 'model_invalid_output', 'schema_mismatch', None),
+    (ParseError('private-secret','private-secret',detail='private-secret'), 'analysis_error', None, None),
+    (ValueError('private-secret'), 'analysis_error', None, None),
+])
+def test_failure_diagnostics_do_not_export_exception_text(error,code,detail,status):
+    result=review_failure(error)
+    assert result['error_code']==code
+    assert result.get('error_detail')==detail and result.get('http_status')==status
+    assert 'private-secret' not in json.dumps(result)

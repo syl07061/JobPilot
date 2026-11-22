@@ -7,6 +7,7 @@ import ModelSettings from '../components/ModelSettings'
 import ResumeUploads from '../components/ResumeUploads'
 import AiReview from '../components/AiReview'
 import WorkspaceIcon from '../components/WorkspaceIcon'
+import JobProgress from '../components/JobProgress'
 import type { CollectorStatus, Preview, SearchTask, ReadingBudget, FilterOptions, NativeFilters } from '../types/search'
 
 
@@ -15,9 +16,10 @@ const workspace = {
   results: { label: '采集结果', title: '采集结果', subtitle: '追踪当前任务，查看岗位信息、职位描述与原始快照。' },
   resumes: { label: '简历上传', title: '简历档案', subtitle: '上传并解析最新简历，管理 AI 复筛使用的个人档案。' },
   review: { label: 'AI 复筛', title: 'AI 岗位复筛', subtitle: '按匹配度整理本次岗位，快速定位技术匹配点和关键差距。' },
+  progress: { label: '求职进度', title: '求职进度', subtitle: '按公司与岗位管理简历交换、面试状态和结果。' },
   config: { label: '配置', title: '工作台配置', subtitle: '配置模型连接与读取额度，管理本机运行参数。' },
 } as const
-const tabs = ['filters', 'results', 'resumes', 'review', 'config'] as const
+const tabs = ['filters', 'results', 'resumes', 'review', 'progress', 'config'] as const
 
 export default function HomePage() {
   const [tab,setTab]=useState<keyof typeof workspace>('filters')
@@ -196,6 +198,9 @@ export default function HomePage() {
       </div>
     </header>
     {error && (tab==='filters' || tab==='results') && <p role="alert" className="error">{error}</p>}
+    <div role="tabpanel" id="panel-progress" aria-labelledby="tab-progress" hidden={tab!=='progress'}>
+      {tab==='progress' && <JobProgress/>}
+    </div>
     <div role="tabpanel" id="panel-review" aria-labelledby="tab-review" hidden={tab!=='review'}>
       {tab==='review' && <AiReview key={task?.id} task={mode==='task' ? task : null}/>}
     </div>

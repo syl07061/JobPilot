@@ -35,6 +35,10 @@ class BrowserCollectorAdapter(ABC):
     @abstractmethod
     async def status(self) -> dict[str, Any]: ...
 
+    async def return_to_workspace(self) -> None:
+        """采集收尾的可选界面操作，不影响采集数据和完成状态。"""
+        return None
+
     @abstractmethod
     async def collect(self, max_pages: int, stop: Event,
                       on_page: Callable[[dict], Awaitable[None]], *, filters: dict | None = None) -> dict: ...

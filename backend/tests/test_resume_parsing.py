@@ -111,6 +111,9 @@ def test_model_errors_are_sanitized_and_not_retried(monkeypatch,status,output,co
     async def scenario():
         with pytest.raises(ParseError) as error:await call_model(Config().credentials(),TEXT)
         assert error.value.code==code and 'private-fixture-key' not in str(error.value)
+        if status!=200:assert error.value.http_status==status
+        elif code=='model_invalid_output':
+            assert error.value.detail==('output_truncated' if output['choices'][0]['finish_reason']=='length' else 'invalid_json' if output['choices'][0]['message']['content']=='not json' else None)
         assert len(calls)==1
     asyncio.run(scenario())
 

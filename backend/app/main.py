@@ -9,12 +9,14 @@ from app.api.health import router as health_router
 from app.api.search import router as search_router
 from app.api.settings import router as settings_router
 from app.api.resumes import router as resumes_router, ResumeUploadLimitMiddleware
+from app.api.progress import router as progress_router
 
 app = FastAPI(title="JobPilot API", version=__version__)
 app.include_router(health_router)
 app.include_router(search_router)
 app.include_router(settings_router)
 app.include_router(resumes_router)
+app.include_router(progress_router)
 app.add_middleware(ResumeUploadLimitMiddleware)
 
 

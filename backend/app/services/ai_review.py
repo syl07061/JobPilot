@@ -63,6 +63,39 @@ def score(requirements: list[Requirement]) -> int:
     return round(sum(weight * points[item.match] for item, weight in zip(requirements, weights)) / sum(weights))
 
 
+def review_failure(exc: Exception) -> dict:
+    # 仅记录白名单原因，不保存异常正文（可能包含简历、模型输出或凭证）。
+    reasons = {
+        'model_timeout': '模型请求超时（90秒内未完成请求或响应读取）',
+        'model_network_error': '连接模型服务失败或连接中断',
+        'model_not_open': '模型服务报告当前账号未开通该模型',
+        'model_endpoint_required': '模型服务要求使用ep推理接入点',
+        'model_not_accessible': '模型或接入点不存在，或当前账号无权访问',
+        'model_not_configured': '模型配置不完整',
+        'model_http_error': '模型服务返回HTTP错误',
+        'model_invalid_output': '模型返回内容不完整或不符合评分结构',
+    }
+    details = {
+        'output_truncated': '模型输出达到长度上限，被截断',
+        'content_filtered': '模型服务对输出进行了内容过滤',
+        'incomplete_response': '模型未正常完成输出',
+        'response_too_large': '模型响应超过本地大小限制',
+        'invalid_json': '模型返回内容不是有效JSON',
+        'schema_mismatch': '模型返回字段不符合评分结构（字段、类型或枚举值）',
+    }
+    code = exc.code if isinstance(exc, ParseError) and exc.code in reasons else 'analysis_error'
+    reason = reasons.get(code, '分析结果校验失败')
+    result = {'error_code': code}
+    if isinstance(exc, ParseError):
+        if exc.detail in details:
+            result['error_detail'] = exc.detail
+            reason = details[exc.detail]
+        if isinstance(exc.http_status, int) and 400 <= exc.http_status <= 599:
+            result['http_status'] = exc.http_status
+            reason += f'（HTTP {exc.http_status}）'
+    return {**result, 'reason': f'{reason}；未评分，未自动重试'}
+
+
 class ReviewService:
     def __init__(self, root: Path, model_call=call_json_model):
         self.root = root
@@ -116,8 +149,8 @@ class ReviewService:
                                               "requirements": [item.model_dump() for item in requirements],
                                               "score": score(requirements)})
                     result["matches"].sort(key=lambda item: (-item["score"], item["id"]))
-                except (ParseError, ValueError):
-                    result["excluded"].append({**entry, "reason": "AI 分析失败，未评分；可手动重新复筛"})
+                except (ParseError, ValueError) as exc:
+                    result["excluded"].append({**entry, **review_failure(exc)})
                 finally:
                     result["processed"] += 1
             result["state"] = "completed"

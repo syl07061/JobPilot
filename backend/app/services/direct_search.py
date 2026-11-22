@@ -196,6 +196,7 @@ class DirectSearchService:
             if page.get('phase') == 'details':
                 self.record_detail(task, page)
                 return
+            task.phase = 'list'
             captured = datetime.now(timezone.utc)
             changes: list[str] = []
             safe_page = scrub(page, redactions=changes)
@@ -250,10 +251,20 @@ class DirectSearchService:
                 task.outcome='filter_failed'
             task.reason_code, task.message = exc.code, str(exc)
         except Exception:
-            task.outcome, task.reason_code, task.message = "collector_error", "unexpected_error", "独立读取发生异常，已停止；没有自动重试或切换页面。"
+            task.outcome, task.reason_code, task.message = "collector_error", "unexpected_error", "独立读取发生异常，已停止；没有自动重试或继续读取其他页面。"
         finally:
-            task.state, task.phase = 'completed', 'completed'
-            self.save(task)
+            # 先保存结束状态，再切回工作台；收尾期间阻止新任务启动，避免抢走其焦点。
+            async with self.lock:
+                task.state, task.phase = 'completed', 'completed'
+                self.save(task)
+                if task.reason_code != 'backend_interrupted':
+                    try:
+                        async with asyncio.timeout(6):
+                            await self.adapter.return_to_workspace()
+                    except Exception:
+                        # 工作台被关闭、CDP断开等不应把已完成的采集改判为失败。
+                        task.message += ' 未能自动切回JobPilot，请手动返回工作台查看结果。'
+                        self.save(task)
 
     async def stop(self, task_id: str) -> DirectSearchTask:
         await self.get(task_id)

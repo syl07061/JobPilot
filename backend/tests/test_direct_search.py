@@ -382,7 +382,7 @@ def test_captcha_after_click_stops_all_further_details(tmp_path):
         await service.workers[task.id]
         result = await service.get(task.id)
         assert result.outcome == 'platform_restricted' and len(connection.selections) == 1
-        assert len(result.jobs) == 2 and result.counts['jd_captured'] == 0
+        assert len(result.jobs) == 1 and result.counts['jd_captured'] == 0
     asyncio.run(scenario())
 
 
@@ -397,7 +397,7 @@ def test_details_share_existing_daily_budget(tmp_path):
         task = await service.create(DirectSearchRequest(max_pages=1))
         await service.workers[task.id]
         result = await service.get(task.id)
-        assert result.outcome == 'quota_exhausted' and len(result.jobs) == 2
+        assert result.outcome == 'quota_exhausted' and len(result.jobs) == 1
         assert connection.selections == [] and result.counts['jd_captured'] == 0
         assert json.loads((budget/'daily_batches.json').read_text())['count'] == 20
     asyncio.run(scenario())
@@ -415,7 +415,7 @@ def test_stop_during_detail_wait_does_not_click_next_job(tmp_path):
         await service.workers[task.id]
         result = await service.get(task.id)
         assert result.outcome == 'stopped' and len(connection.selections) == 1
-        assert len(result.jobs) == 2
+        assert len(result.jobs) == 1  # 第二个岗位尚未处理，不提前加入结果。
     asyncio.run(scenario())
 
 

@@ -10,7 +10,7 @@ export interface ReviewResult {
   matches: { id: string; title: string; employer: string; score: number; requirements: {
     requirement: string; priority: string; match: string; reason: string; evidence: string
   }[] }[]
-  excluded: { id: string; title: string; company: string; reason: string }[]
+  excluded: { id: string; title: string; company: string; reason: string; error_code?: string; error_detail?: string; http_status?: number }[]
 }
 
 interface ReviewStatus {

@@ -37,7 +37,7 @@ class ChromeDiscovery:
         self.base_url = base_url.rstrip("/")
         self.port = u.port or 80
 
-    async def select(self) -> dict:
+    async def targets(self) -> list:
         try:
             async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
                 response = await client.get(self.base_url + "/json/list")
@@ -47,17 +47,53 @@ class ChromeDiscovery:
             raise CollectorError("source_unavailable", "无法读取专用 Chrome 调试端口，请先手动启动 Chrome。") from exc
         if not isinstance(targets, list):
             raise CollectorError("source_unavailable", "Chrome 调试端口返回了无法识别的数据。")
-        matches = [t for t in targets if isinstance(t, dict) and search_target(t)]
-        if not matches:
-            raise CollectorError("no_search_tab", "没有找到 BOSS 搜索结果页。请手动登录、选好搜索条件并打开结果页。")
-        if len(matches) != 1:
-            raise CollectorError("ambiguous_tab", "存在多个 BOSS 搜索结果页，请只保留一个，避免读取错误的标签页。")
-        target = matches[0]
+        return targets
+
+    def validated_target(self, target: dict) -> dict:
         w = urlsplit(target.get("webSocketDebuggerUrl", ""))
         if (w.scheme != "ws" or w.hostname != "127.0.0.1" or w.port != self.port
                 or not w.path.startswith("/devtools/page/") or w.query or w.fragment or w.username or w.password):
             raise CollectorError("unsafe_endpoint", "拒绝使用调试端口返回的异常 WebSocket 地址。")
         return target
+
+    async def browser_endpoint(self) -> str:
+        """仅接受本机Chrome的浏览器级端点，用于显式创建标签页。"""
+        try:
+            async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+                response=await client.get(self.base_url+'/json/version')
+                response.raise_for_status()
+                info=response.json()
+            endpoint=info.get('webSocketDebuggerUrl','')
+            u=urlsplit(endpoint)
+            if (not str(info.get('Browser','')).startswith(('Chrome/','Chromium/','HeadlessChrome/'))
+                    or u.scheme!='ws' or u.hostname!='127.0.0.1' or u.port!=self.port
+                    or not u.path.startswith('/devtools/browser/') or u.username or u.password or u.query or u.fragment):
+                raise CollectorError('unsafe_endpoint','拒绝使用异常浏览器调试端点。')
+            return endpoint
+        except CollectorError:raise
+        except (httpx.HTTPError,ValueError,AttributeError,TypeError):
+            raise CollectorError('source_unavailable','无法读取专用Chrome浏览器端点，未打开新页面。') from None
+
+    async def select_workspace(self) -> dict:
+        # 只激活已打开的本机工作台，不创建页面，不导航或关闭BOSS。
+        for target in await self.targets():
+            if not isinstance(target, dict):continue
+            u = urlsplit(target.get('url', ''))
+            if (target.get('type') == 'page' and u.scheme == 'http'
+                    and u.hostname == '127.0.0.1' and u.port == 5173 and u.path in ('', '/')
+                    and not u.username and not u.password
+                    and str(target.get('title', '')).startswith('JobPilot')):
+                return self.validated_target(target)
+        raise CollectorError('no_workspace_tab', '未找到已打开的JobPilot工作台，请手动切回查看结果。')
+
+    async def select(self) -> dict:
+        targets = await self.targets()
+        matches = [t for t in targets if isinstance(t, dict) and search_target(t)]
+        if not matches:
+            raise CollectorError("no_search_tab", "没有找到 BOSS 搜索结果页。请手动登录、选好搜索条件并打开结果页。")
+        if len(matches) != 1:
+            raise CollectorError("ambiguous_tab", "存在多个 BOSS 搜索结果页，请只保留一个，避免读取错误的标签页。")
+        return self.validated_target(matches[0])
 
 
 class PageCDP:
@@ -100,9 +136,10 @@ class PageCDP:
         except Exception as exc:
             raise CollectorError("page_unavailable", "标签页连接异常，已停止；不会切换到其他页面。") from exc
 
-    async def evaluate(self, expression: str) -> dict:
-        result = await self.call("Runtime.evaluate", {"expression": expression, "returnByValue": True,
-                                                       "timeout": 4000})
+    async def evaluate(self, expression: str, *, await_promise=False) -> dict:
+        params={"expression":expression,"returnByValue":True,"timeout":4000}
+        if await_promise:params['awaitPromise']=True
+        result = await self.call("Runtime.evaluate", params)
         if result.get("exceptionDetails"):
             raise CollectorError("dom_error", "DOM 读取表达式执行失败；没有记录可能包含敏感内容的浏览器异常正文。")
         value = result.get("result", {}).get("value")

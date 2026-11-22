@@ -82,7 +82,10 @@ export default function AiReview({ task }: { task: SearchTask | null }) {
       })}
       {result.excluded.length > 0 && <details>
         <summary>未评分岗位 · {result.excluded.length}</summary>
-        <ul>{result.excluded.map(job => <li key={job.id}>{job.title}{job.company && ` · ${job.company}`}：{job.reason}</li>)}</ul>
+        <ul>{result.excluded.map(job => <li key={job.id}>{job.title}{job.company && ` · ${job.company}`}：{job.reason}
+          {job.error_code && <small>（原因码：{job.error_detail || job.error_code}）</small>}
+        </li>)}</ul>
+        {result.excluded.some(job => job.reason.startsWith('AI 分析失败') && !job.error_code) && <p className="note">部分旧记录未保存具体错误码，无法追溯当时原因。重新复筛会再次调用模型并可能产生费用。</p>}
       </details>}
     </>}
   </section>
