@@ -63,15 +63,11 @@ export default function ResumeUploads(){
   }
   const running=parsing || profile?.attempt?.state==='running'
   return <section className="resume-workspace" aria-label="简历上传">
-    <header className="resume-page-heading"><div><h2>我的简历</h2><p>保留每次上传，只维护一份当前生效的个人档案。</p></div>
-      <button type="button" disabled={loading || uploading} onClick={()=>void load()}>{loading ? '正在刷新…' : '刷新版本列表'}</button>
-    </header>
     <section className="resume-card" aria-labelledby="resume-upload-heading">
-      <header className="resume-card-heading"><div><h3 id="resume-upload-heading">上传与解析</h3><p>先保存文件，再手动解析最新版本。</p></div><span className="resume-badge neutral">PDF / Word · 最大 10 MB</span></header>
+      <header className="resume-card-heading"><h3 id="resume-upload-heading">上传与解析</h3><button type="button" disabled={loading || uploading} onClick={()=>void load()}>{loading ? '正在刷新…' : '刷新版本列表'}</button></header>
       <div className="resume-action-grid">
         <form onSubmit={event=>void upload(event)} className="resume-action-block">
           <div className="resume-step-heading"><span className="resume-step-number">1</span><h4>上传简历文件</h4></div>
-          <p className="note">每次上传新增一个版本，同名文件也会保留。</p>
           <label className="resume-file-picker" data-dragging={dragging}
             onDragOver={event=>{event.preventDefault();if(!uploading)setDragging(true)}}
             onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node | null))setDragging(false)}}
@@ -96,7 +92,7 @@ export default function ResumeUploads(){
     <div className="resume-content-grid">
     <ResumeProfile state={profile}/>
     <section className="resume-card resume-history" aria-labelledby="resume-history-heading">
-    <header className="resume-card-heading"><div><h3 id="resume-history-heading">历史简历版本</h3><p>原件按上传时间保留，方便回溯与下载。</p></div><span className="resume-badge neutral">{items.length} 份</span></header>
+    <header className="resume-card-heading"><h3 id="resume-history-heading">历史简历版本</h3><span className="resume-badge neutral">{items.length} 份</span></header>
     {loading ? <p>正在读取版本记录…</p> : !items.length ? <p className="empty">尚未上传简历。</p> :
       <ul className="resume-versions">{items.map((r,index)=><li key={r.id}>
         <div className="resume-version-title"><strong>V{r.version}</strong>{index===0 && <span className="version-badge">最新上传</span>}{profile?.profile?.resume_id===r.id && <span className="resume-badge success">档案来源</span>}</div>

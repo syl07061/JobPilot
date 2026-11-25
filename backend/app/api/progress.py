@@ -3,7 +3,7 @@ from fastapi import APIRouter,Depends,HTTPException
 from pydantic import BaseModel,ConfigDict,Field
 
 from app.core.config import PROJECT_ROOT,get_settings
-from app.schemas.progress import ProgressResultUpdate
+from app.schemas.progress import ManualProgressInput, ProgressResultUpdate
 from app.services.progress import ProgressStore
 from app.services.progress_sync import ProgressSync
 from app.integrations.boss_direct.progress import BossProgressReader
@@ -29,6 +29,18 @@ class SyncRequest(BaseModel):
 @router.get('')
 def list_progress(service=Depends(get_progress)):
     return {'items':service.store.list(),'sync':dict(service.state),'budget':service.reader.budget.status()}
+
+
+@router.post('',status_code=201)
+def add_manual(body:ManualProgressInput,service=Depends(get_progress)):
+    return service.store.save_manual(body)
+
+
+@router.put('/{ident}/manual')
+def edit_manual(ident:str,body:ManualProgressInput,service=Depends(get_progress)):
+    try:return service.store.save_manual(body,ident)
+    except KeyError:raise HTTPException(404,'求职进度记录不存在') from None
+    except ValueError as exc:raise HTTPException(422,str(exc)) from None
 
 
 @router.post('/sync',status_code=202)

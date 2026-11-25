@@ -30,9 +30,8 @@ export default function ModelSettings(){
     }catch(err){setKey('');setError(err instanceof Error ? err.message : '保存失败')}
     finally{setBusy(false)}
   }
-  return <section className="panel" aria-label="大模型配置"><h2>大模型配置</h2>
-    <p>配置 OpenAI 兼容服务，供简历解析和后续 AI 复筛使用。保存配置不会调用模型或产生模型费用。</p>
-    {saved && <p>配置状态：{saved.configured ? '必要字段已填写（未验证连接）' : '尚未配齐'} · API Key：{saved.has_api_key ? '已设置' : '未设置'}</p>}
+  return <section className="panel settings-model" aria-label="大模型配置"><div className="section-heading"><h2>大模型连接</h2>{saved&&<span className="connection-state" data-ready={saved.configured}>{saved.configured?'已配置 · 未验证':'待配置'}</span>}</div>
+    <p className="note">OpenAI 兼容 API · 用于简历解析与岗位复筛。保存不会调用模型。</p>
     <form className="model-form" onSubmit={event=>void save(event)}>
       <label>模型 Base URL<input type="url" value={url} maxLength={1000} placeholder="服务商提供的 API 基础地址，例如包含 /v1 的地址" disabled={busy} onChange={e=>setUrl(e.target.value)}/></label>
       <label>模型名称<input value={model} maxLength={200} placeholder="填写服务商支持的模型 ID" disabled={busy} onChange={e=>setModel(e.target.value)}/></label>
@@ -41,7 +40,7 @@ export default function ModelSettings(){
       <div className="tabs"><button className="primary" disabled={busy || !saved}>{busy ? '处理中…' : '保存模型配置'}</button>
         <button type="button" disabled={busy} onClick={()=>void load()}>重新读取配置</button></div>
     </form>
-    <p className="note">Key 留空不会删除原值。密钥保存在本机后端配置文件中（未加密、已被 Git 忽略），不会回传前端或存入浏览器本地存储。当前仅用于本机开发。</p>
+    <details className="operating-notes"><summary>密钥保存说明</summary><p className="note">Key 留空保留原值。密钥以未加密文件保存在本机后端，不回传前端、不存入浏览器，由 Git 忽略。</p></details>
     {error && <p role="alert" className="error">{error}</p>}{notice && <p role="status">{notice}</p>}
   </section>
 }

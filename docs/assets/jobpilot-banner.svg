@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="340" viewBox="0 0 1400 340" role="img" aria-labelledby="title desc">
+  <title id="title">JobPilot — AI-Powered Job Search &amp; Matching Assistant</title>
+  <desc id="desc">品牌横幅：Collect、Match、Track代表岗位采集、匹配与进度管理。</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0b1224"/><stop offset="1" stop-color="#152b50"/></linearGradient>
+    <linearGradient id="accent" x2="1" y2="1"><stop stop-color="#5fa8ff"/><stop offset="1" stop-color="#7ee6cf"/></linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#a4c4ef" opacity=".1"/></pattern>
+  </defs>
+  <rect width="1400" height="340" rx="24" fill="url(#bg)"/><rect width="1400" height="340" rx="24" fill="url(#dots)"/>
+  <circle cx="1240" cy="-80" r="300" fill="#4387e7" opacity=".06"/>
+  <g font-family="Segoe UI, Microsoft YaHei, sans-serif">
+    <rect x="64" y="48" width="56" height="56" rx="16" fill="#203a60" stroke="#4b76ac"/>
+    <path d="M77 84 95 59l4 17 12 6-29 14 4-15-9 3Z" fill="none" stroke="url(#accent)" stroke-width="2.4" stroke-linejoin="round"/>
+    <text x="139" y="88" fill="#b5cbe5" font-size="18" letter-spacing="3">YOUR JOB SEARCH WORKSPACE</text>
+    <text x="62" y="188" fill="#f5f9ff" font-size="76" font-weight="700" letter-spacing="-2">JobPilot<tspan fill="#7ee6cf">.</tspan></text>
+    <text x="66" y="235" fill="#c2d2e6" font-size="22">AI-Powered Job Search &amp; Matching Assistant</text>
+    <text x="66" y="284" fill="#91aaca" font-size="18">让岗位筛选更有依据，让求职进度清晰可见。</text>
+    <g transform="translate(940 45)">
+      <path d="M26 50v150" stroke="#385b84" stroke-width="2" stroke-dasharray="5 6"/>
+      <rect width="365" height="68" rx="14" fill="#142640" stroke="#315071"/>
+      <circle cx="32" cy="34" r="14" fill="#203f65"/><path d="M25 34h14m-14-5h14m-14 10h9" stroke="#8bbcff" stroke-width="2" stroke-linecap="round"/>
+      <text x="61" y="29" fill="#ecf4ff" font-size="16" font-weight="600">COLLECT</text><text x="61" y="50" fill="#92acca" font-size="13">从岗位列表到完整 JD</text>
+      <g transform="translate(0 90)">
+        <rect width="365" height="68" rx="14" fill="#142640" stroke="#315071"/><circle cx="32" cy="34" r="14" fill="#203f65"/>
+        <path d="m25 34 5 5 9-10" stroke="#8bbcff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="61" y="29" fill="#ecf4ff" font-size="16" font-weight="600">MATCH</text><text x="61" y="50" fill="#92acca" font-size="13">用经历核对要求，用证据解释匹配</text>
+      </g>
+      <g transform="translate(0 180)">
+        <rect width="365" height="68" rx="14" fill="#142640" stroke="#376462"/><circle cx="32" cy="34" r="14" fill="#204440"/>
+        <path d="M25 39V29m7 10V25m7 14v-6" stroke="#7ee6cf" stroke-width="2" stroke-linecap="round"/>
+        <text x="61" y="29" fill="#ecf4ff" font-size="16" font-weight="600">TRACK</text><text x="61" y="50" fill="#92acca" font-size="13">简历发送、查看与面试进展</text>
+      </g>
+    </g>
+  </g>
+</svg>

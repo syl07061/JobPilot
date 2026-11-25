@@ -7,6 +7,7 @@ export interface ReviewResult {
   processed: number
   resume_version: number
   message: string
+  library?: {state:string;message?:string;added?:number;updated?:number;removed?:number;score_threshold?:number}
   matches: { id: string; title: string; employer: string; score: number; requirements: {
     requirement: string; priority: string; match: string; reason: string; evidence: string
   }[] }[]

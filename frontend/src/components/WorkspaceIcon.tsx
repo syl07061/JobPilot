@@ -5,6 +5,7 @@ const paths = {
   resumes: 'M6 3h9l3 3v15H6zM14 3v4h4M9 16h6m-6 2h6m-2-7a1 1 0 1 0-2 0 1 1 0 0 0 2 0Z',
   review: 'm12 3 2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3Z',
   progress: 'M4 5h16v15H4zM8 3v4m8-4v4M8 12l2 2 5-5M8 17h8',
+  library: 'M4 4h16v17H4zM8 4v17m3-12h6m-6 4h6m-6 4h4',
   config: 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3Zm6 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',
 } as const
 

@@ -5,7 +5,7 @@ export interface ProfileState {latest_version:number|null;is_current:boolean;pro
 export default function ResumeProfile({state}:{state:ProfileState|null}){
   const profile=state?.profile,data=profile?.data
   return <section aria-label="当前个人档案" className="resume-card resume-profile">
-    <header className="resume-card-heading"><div><h3>当前个人档案</h3><p>最新一次成功解析的结构化信息。</p></div><span className={`resume-badge ${profile ? state?.is_current ? 'success' : 'pending' : 'neutral'}`}>{profile ? state?.is_current ? '已同步最新' : '待更新' : '尚未生成'}</span></header>
+    <header className="resume-card-heading"><h3>当前个人档案</h3><span className={`resume-badge ${profile ? state?.is_current ? 'success' : 'pending' : 'neutral'}`}>{profile ? state?.is_current ? '已同步最新' : '待更新' : '尚未生成'}</span></header>
     {!profile || !data ? <div className="resume-empty-state"><strong>个人档案等待生成</strong><p>上传简历并点击“解析最新简历”，即可在这里查看整理后的个人信息与经历。</p></div> : <>
       <p className="resume-profile-source">来源：V{profile.version} · {profile.filename}<br/><span>解析时间：{new Date(profile.parsed_at).toLocaleString('zh-CN')}</span></p>
       {!state?.is_current && <p className="notice">有更新的上传版本尚未成功解析，当前继续使用 V{profile.version} 的档案。</p>}

@@ -1,7 +1,7 @@
-"""求职进度只接受已确认的平台状态，不保存聊天正文或联系方式。"""
+"""平台观测与手动进度分别校验；手动填写不作为平台证据。"""
 from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
-from pydantic import BaseModel, ConfigDict, Field, model_validator, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator, field_validator
 
 InterviewStage = Literal['none', 'detected', 'invited', 'confirmed', 'cancelled']
 InterviewResult = Literal['pending', 'next_round', 'passed', 'rejected', 'offer', 'withdrawn']
@@ -57,3 +57,15 @@ class ProgressResultUpdate(BaseModel):
     result: InterviewResult
     note: str = Field(default='', max_length=2000)
     manual_interview_stage: Literal['auto','invited','confirmed','cancelled'] | None = None
+    interview_at: AwareDatetime | None = None
+
+
+class ManualProgressInput(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    company: str = Field(min_length=1, max_length=300)
+    job_title: str = Field(default='', max_length=300)
+    channel: str = Field(default='', max_length=100)
+    interview_at: AwareDatetime | None = None
+    interview_stage: Literal['detected','invited','confirmed','cancelled'] = 'invited'
+    result: InterviewResult = 'pending'
+    note: str = Field(default='', max_length=2000)

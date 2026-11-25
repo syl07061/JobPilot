@@ -11,7 +11,7 @@ function display(value: unknown) {
   return typeof value === 'string' ? (/[\uE000-\uF8FF]/.test(value) ? '含未验证字形，请刷新薪资；原文保留在 JSON。' : value) : JSON.stringify(value)
 }
 
-export function jobSalary(job: JobView) {
+export function jobSalary(job: Pick<JobView,'fields'>) {
   const { salary, salary_raw } = job.fields
   if (typeof salary === 'string' && /[\uE000-\uF8FF]/.test(salary)) return '薪资待刷新'
   return String(salary || (salary_raw ? '薪资字形未验证' : '薪资未提供'))
@@ -60,8 +60,7 @@ export default function JobDetail({ job, onReadJD, busy = false }: { job: JobVie
       {typeof job.fields.jd_error === 'string' && job.fields.jd_error && <p className="notice">{job.fields.jd_error}</p>}
       {job.fields.jd_diagnostic != null && <details><summary>JD 读取诊断</summary><pre>{JSON.stringify(job.fields.jd_diagnostic, null, 2)}</pre></details>}
       {onReadJD && <button type="button" disabled={busy} onClick={onReadJD}>读取当前已打开的此岗位 JD</button>}
-      <p className="note">新任务自动逐个打开本次岗位面板；已有列表可点「补齐 JD」。单次读取仅用于手动查看后的刷新，不会点击收藏、沟通或投递。</p>
-      {job.detail_raw && <p className="note">JD 来源：{job.detail_raw.source_layer} · {job.detail_raw.captured_at}</p>}
+      {onReadJD&&<details className="operating-notes"><summary>JD 读取说明</summary><p className="note">新任务逐个读取JD；已有列表可点「补齐 JD」。单次读取用于手动打开岗位后的刷新，不会收藏、沟通或投递。</p></details>}
       <details className="raw-data"><summary>列表卡片文本</summary>
         <div className="card-text">{display(job.fields.list_text_display ?? job.fields.list_text)}</div>
         <p className="note">可显示文本中的薪资按已验证字体还原；原始字符完整保留在 JSON。未获取的信息不推断或补齐。</p>

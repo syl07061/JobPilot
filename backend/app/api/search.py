@@ -11,13 +11,14 @@ from app.integrations.boss_direct.safety import BatchBudget
 from app.integrations.collector import CollectorError
 from app.schemas.search import DirectSearchRequest, DirectSearchTask, ReadingLimitUpdate
 from app.services.direct_search import DirectSearchService
+from app.api.library import get_library
 
 router = APIRouter(prefix="/search", tags=["search"])
 
 
 @lru_cache
 def get_review_service():
-    return ReviewService(PROJECT_ROOT / "data" / "ai_reviews")
+    return ReviewService(PROJECT_ROOT / "data" / "ai_reviews",on_completed=get_library().review_completed)
 
 
 @lru_cache

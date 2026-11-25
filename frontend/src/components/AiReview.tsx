@@ -58,6 +58,7 @@ export default function AiReview({ task }: { task: SearchTask | null }) {
         <progress aria-label="复筛进度" value={result.processed} max={Math.max(1, result.total)}/>
       </div>
       {result.message && <p role="alert">{result.message}</p>}
+      {result.library&&<p className="notice">{result.library.state==='completed'?`精选岗位库已整理：新增 ${result.library.added||0}，更新 ${result.library.updated||0}，移出 ${result.library.removed||0}；入库要求评分 > ${result.library.score_threshold}。`:result.library.message}</p>}
       <h3>岗位匹配度分析 · {result.matches.length}</h3>
       {result.matches.map(job => {
         const matched = job.requirements.filter(item => item.match === '匹配')

@@ -1,101 +1,115 @@
-# 当前独立读取架构
+# JobPilot 技术架构
 
-产品定位仍为基于AI的智能岗位检索与精准推荐系统。当前交付搜索列表、薪资字形还原和自动逐个读取职位描述；数据库、独立详情页、简历/偏好和AI复筛留待后续。
+当前是本机运行的前后端分离应用，已包含原生初筛、岗位与JD读取、最新简历解析、AI岗位复筛、精选岗位库、求职进度增量同步。岗位库仅保存评分高于阈值的精选记录，不持久化全量低分岗位；求职偏好管理尚未实现。当前主流程不依赖BossHunter服务、Node CDP Runtime或数据库，历史适配实现保留用于对照。
 
-## 新的调用链
+## 模块与数据流
 
 ```mermaid
 flowchart TD
-    User[用户在Chrome登录并设置关键词] --> Page[BOSS当前结果页]
-    UI[JobPilot：城市/行政区/类型/薪资/经验/每组批次] --> API[FastAPI /search/tasks]
-    API --> Service[DirectSearchService]
-    Service --> Collector[BrowserCollectorAdapter / DirectBossCollector]
-    Collector --> Discovery[本机Chrome /json/list]
-    Collector --> Socket[页面WebSocket：公开CDP]
-    Socket --> Apply[逐组原生搜索导航并核对选中编码集合]
-    Apply --> Page
-    Service --> Files[JobPilot独立任务JSON]
-    Collector --> Safety[JobPilot互斥及批次预算]
+    UI[React工作台：七个工作区] --> API[FastAPI]
+    API --> Search[DirectSearchService]
+    Search --> Adapter[BrowserCollectorAdapter / DirectBossCollector]
+    API --> Sync[ProgressSync / BossProgressReader]
+    Adapter --> CDP[ChromeDiscovery / PageCDP]
+    Sync --> CDP
+    CDP <--> Chrome[专用Chrome：BOSS搜索页与消息页]
+    Adapter --> Safety[共享互斥锁与每日额度]
+    Sync --> Safety
+    Search --> Tasks[采集任务JSON]
+    API --> Resume[ResumeStore / ResumeParser]
+    Resume --> Model[配置的OpenAI兼容Chat API]
+    API --> Review[ReviewService]
+    Review --> Model
+    Review --> Reports[复筛结果JSON]
+    Review --> Library[JobLibrary：评分严格高于阈值]
+    API --> Library
+    Library --> LibraryDB[(精选岗位SQLite)]
+    Resume --> ResumeDB[(简历SQLite与原件)]
+    Sync --> ProgressDB[(进度SQLite与检查点)]
 ```
 
-新任务不调用BossHunter HTTP、Node Runtime或采集器；不读取其数据库、配置或账本。旧`CollectorAdapter`及BossHunter服务/启动脚本作为历史回归保留，不被当前`get_service()`选用。历史样本接口只读JobPilot自己的本地文件，不访问旧服务。
+前端工作区为筛选条件、采集结果、简历上传、AI复筛、精选岗位库、求职进度、配置。采集任务由共同父组件维护；切换页面不重新提交任务。服务仅监听本机；采集、消息同步和模型任务由用户显式触发，状态GET或启动不创建这些任务。启动可打开首页，页面加载可查询状态和原生选项。
 
-## 最小能力边界
+界面以布局区分主操作、概览和详情，标题下不重复解释栏目用途；详细规则默认折叠，额度、风险及失败提示仍在操作附近展示。卡片使用浅色半透明背景与模糊，文字不透明；不支持背景模糊时回退白底。仅概览数字卡有轻微鼠标倾斜，表单和长文本保持稳定；触屏／减少动态效果模式关闭倾斜和动画。导航支持方向键及Home／End，窄屏按顺序堆叠卡片。
 
-工作台使用配置、筛选条件、采集结果三个标签，状态和轮询仍由共同父组件持有。模型配置使用独立`/settings/model`接口及`ModelSettingsStore`，写入Git忽略的`data/settings/model.json`；未设置本地文件时回退环境变量。响应仅包含Key是否已设置，不回传Key，验证失败也不回显请求input；本轮不连接模型。详见[模型配置说明](model-configuration.md)。
+## 岗位采集
 
-- 前端配置城市、行政区、求职类型、薪资待遇、经验和每组max_pages（1–20）。城市单选，其余复选；同维度OR、跨维度AND。经验和行政区原生多选；BOSS单选的薪资/类型按笛卡尔积串行执行，全部组合的计划批次不得超过20。关键词仍在BOSS手动设置；保留query，清除其他旧条件，逐组核对DOM选中编码集合后才读取。
-- 选项来自实际筛选DOM及不带认证的公开城市/行政区目录；区域核对城市归属并按城市缓存，切换城市清空前端旧区域。本轮不开放商圈、地铁。不复用BossHunter代码，无法识别或集合不一致即停止全部剩余组合。旧单值API兼容，不传filters仍读取当前条件。
-- 全任务持有同一互斥锁，绑定同一标签页串行导航；跨组按岗位URL合并，已读JD跳过，完整DOM快照保留组号。`search_groups`记录每组结果，页数累计实际批次；任一加载/平台/额度/停止异常中止后续，不自动重试。全部组明确无职位才返回整体no_results。
-- 读取搜索列表后，串行正常点击岗位卡片获取右侧JD。不创建详情标签，不点击沟通/投递/收藏；未打开或失败的描述不会声称已获取。
-- 不继承旧采集器的薪资、经验、匿名公司等预筛，也不按历史ID丢弃岗位。仅在本次任务内合并相同岗位链接。
-- 页面可能按滚动批次加载；只有新增URL出现才推进计数。未确认下一批则明确停止，不把相同DOM重复算页。
+1. 用户在专用Chrome手动登录并设置关键词。`ChromeDiscovery`从本机`/json/list`选择唯一BOSS搜索页，核对页面WebSocket地址为同一主机、端口及`/devtools/page/`路径。
+2. `DirectBossCollector`解析原生条件。城市单选；经验和行政区原生复选；薪资与求职类型的单选限制通过串行组合处理。全部组计划列表最多20批，读取前核验实际选中项，回显不匹配即停止。
+3. 每批观察当前列表，按DOM顺序保存岗位A字段、读取A的JD并保存，再处理B。当前批次完成才加载下一批。只有新增岗位URL才算新批次，批次数不等于固定页数或岗位数。
+4. 详情点击前正常激活BOSS标签并等待真实绘制。`detail_target.js`核对搜索条件和目标卡片，只点击安全区域；`identity.py`核对详情链接及可用的选中卡片证据。列表与详情标题可不同，不据标题相等直接归属JD。
+5. 任务内及组合间按链接合并；已读JD不重复打开。失败或停止保留此前完整岗位及当前部分信息。任务结束先保存结果，再尝试激活已有JobPilot标签，不改判采集结果。
 
-## 公开协议客户端
+`PageCDP`通过原生WebSocket匹配命令ID，使用DOM读取、普通滚动及正常鼠标事件。不使用Playwright连接层，不启用自动附加、反检测或可见性仿真。断开连接不会关闭Chrome。
 
-`ChromeDiscovery`只从127.0.0.1的Chrome `/json/list`选择一个BOSS搜索结果标签。没有或存在多个结果页时停止，不创建、关闭或切换标签页。返回的WebSocket地址还要核对同一主机/端口及页面协议路径，避免被调试元数据指向其他服务。
+`RawSnapshot.source_layer`区分`search_list_dom`和`detail_dom`，是JobPilot定义的结构化DOM快照，**不是BOSS内部API原始响应**。薪资原值与已验证字体还原后的展示值分开保存；未知字体不猜数字。JD和详细地址只归属身份核验通过的岗位，不从公司注册地址推断工作地址。字段、字体及来源证据见[字段分析](boss-data-analysis.md)。
 
-`PageCDP`直接连接该页面WebSocket，按命令ID匹配响应；不使用Playwright、Patchright或BossHunter连接层，不启用自动附加、Runtime.enable或反检测脚本。使用Runtime.evaluate读取/定位、正常滚动及Input.dispatchMouseEvent单击安全的卡片空白区域。断开连接不关闭标签页或Chrome。
+## 简历与模型配置
 
-自动JD点击前通过正常`Page.bringToFront`激活目标标签，等待实际可见及两帧绘制；滚动后再次等待绘制并重新定位。后台刚导航但未前台绘制的普通Chrome会出现协议命令已返回、DOM却未收到点击的情况，已在独立离线Chrome重复定位与修复。不模拟焦点或可见性；前端提示采集时保留BOSS前台，可在另一窗口查看JobPilot。详见[JD点击诊断](jd-click-diagnosis.md)。
+`ModelSettingsStore`读取本机配置；未保存文件时回退环境变量。HTTP响应仅返回是否设置Key，不回传密钥或其片段。保存配置不测试连接、不调用模型。
 
-`snapshot.js`为自主编写的DOM表达式：从真实岗位详情链接寻找所属卡片容器，保留可见卡片文本、叶节点文本/类名、安全的岗位/公司链接及可确定字段。通过实际DOM的语义类名、公司链接和标签文本识别字段，歧义时保留null；既不从职位名称猜公司，也不从JD推断缺失数据。
+`ResumeStore`保留PDF/DOC/DOCX原件和上传版本，同名上传也新增版本。`ResumeParser`只处理显式提交时的最新文件：核验哈希、本地提取文字版PDF/DOCX、发送给配置模型、验证结构化JSON。扫描件无OCR，旧DOC需转换；档案可能精简文字，不能当作原文无损副本。
 
-## 数据层级
+成功发布时，在SQLite事务中重新检查最新上传ID，然后替换唯一生效档案。解析期间有新上传则丢弃旧任务输出；失败保留旧档案，不自动重试。历史文件保留，历史版本的解析档案不并行维护。细节见[上传](resume-upload.md)与[解析](resume-parsing.md)。
 
-`ResumeParser`在最新简历上执行本地文本提取和模型JSON提取。`current_resume_profile`仅一行生效档案，`latest_resume_parse_attempt`仅保存最近任务状态；均沿用简历SQLite库。发布结果时用写事务重新确认最新文件ID，防止解析期间的新上传被旧结果覆盖；失败不替换档案。实际文字和Key不进入普通日志，状态GET不调用模型。模型请求仅来自明确的解析POST，90秒超时、无重试。2026-11-20已完成一次真实最新DOCX解析，并成功写入当前档案。
+## AI复筛
 
-简历上传是独立的本机存储模块：原件位于`data/resumes/files`，版本元数据位于`data/resumes/versions.db`，由SQLAlchemy维护，未接入岗位库。前端第四个标签通过`/resumes`上传、列出版本并下载；不解析简历正文或发送给模型。模型设置文件保持不变。详见[简历上传说明](resume-upload.md)。
+`ReviewService`面向已完成采集任务，使用最新生效档案的教育、工作、项目经历与完整JD。当前不接求职偏好；也不把模型配置保存作为调用入口。
 
-新`RawSnapshot.source_layer=search_list_dom`：结构由JobPilot定义，值来自列表DOM。包含card_text、fragments、links、observed_fields、批次及来源说明，**不是BOSS内部API原始JSON**。列表原文不等于JD。
+按岗位公司栏先排除无具体公司名称的记录，缺JD则不评分。模型输出逐项要求、类别、必备／加分、匹配结论、理由与简历证据；软性要求不计分。本地按必备权重3、加分权重1，匹配100、部分匹配50、其余0计算加权分数，并降序展示。分数不代表录用概率。
 
-`salary.py`的数字映射来自页面实际使用的Kanzhun常规字体和mix字体：通过cmap查找字符，再逐一比较完整字形轮廓，10个数字均唯一相同；校验脚本为`scripts/verify_salary_font.py`。仅在页面字体族及已加载静态资源与该已核对版本一致时应用映射；不声称运行时校验了浏览器缓存字节，资源内容变化时需重新验证。遇未知资源/字形，salary为空并提示，salary_raw保留原值。原始列表不改写，展示字段单独记录salary_decoding及字体资源哈希。
+逐岗位失败保留安全原因码，包括HTTP状态、网络／超时、输出截断、JSON或结构校验错误；不保存供应商敏感错误正文，不自动付费重试。结果按采集任务保存，重新复筛会再次调用模型，当前没有仅失败岗位重试入口。
 
-搜索页实际职位描述选择器为`.job-detail-body > .desc`。从同一面板`.more-job-btn`取公开岗位链接，必须与目标岗位URL相同；快照记录选中卡片状态时，还必须唯一指向该URL。`.job-detail-header .job-name`只作为详情标题原文保留，不要求与列表标题完全一致，因为列表可能有“-出差”等后缀。`identity.py`为自动等待、手动刷新及服务入库前的共同判断，避免各层条件不一致。描述按页面原文保存，不推断结构化职责/要求，不读取相邻招聘者、沟通区域。`detail_raw.source_layer=detail_dom`单独保存实际来源。
+## 精选岗位库
 
-每批先观察当前列表，然后按DOM顺序逐岗位保存列表字段、读取匹配JD并立即保存，再处理下一个岗位；当前批次全部处理完成才加载下一批，不再积累全部列表后统一补JD。批次元数据单独记录，列表快照按处理的卡片逐条保存；JD进度在同组各批次间累计。已处理的重复链接只记录重复观察，不重新打开JD。失败时保留完整岗位及当前部分岗位，不把尚未处理的卡片加入任务结果。
+AI复筛成功完成时，先保存完整评分，再通过完成回调调用`JobLibrary`。数据库仅保存评分严格高于阈值（默认80）的岗位，保留完整可用字段、JD、脱敏来源、评分项、简历版本及解析时间、规则版本、可用模型名和评分时间。
 
-`detail_target.js`核对搜索条件、唯一卡片及列表标题，通过正常scrollIntoView移动卡片；elementFromPoint命中的位置必须位于卡片内，且不能是链接、按钮或其他交互控件，随后使用CDP鼠标事件点击。每个岗位只点击一次，轮询同一面板等待URL及选中卡片匹配、JD非空，超时即停止。失败快照保留预期URL、实际面板URL、两边标题、JD字符数及选中卡片证据，不记录凭证或整页正文。
+历史整理不调用模型或浏览器，只把任务JSON和评分JSON按岗位ID关联。仅使用当前最新生效档案及当前规则的有效评分，并重新校验分数。URL去查询与片段后作跨任务唯一键，同岗位取最新有效评分而非历史最高分。新低分会移出原精选记录；阈值变更也移出不达标记录，但源文件保留。
 
-任务`phase=filters/list/details/completed`独立于running/stopping/completed，`applied_filters`记录请求条件、实际页面回显和核验状态，详情阶段流式保存进度、逐岗位状态及原文。`POST .../auto-details`可在现有列表上补齐，跳过已有JD，不重新检索；状态GET不会自动启动任何点击。重启和页面变化不会自动恢复。原有refresh-current、单岗位detail仍为被动刷新接口。所有流程共用互斥和同一可配置每日预算，搜索加载和首批读取合计一次，自动打开一个详情也计一次，不另设计数账本。
+旧档案评分保留而不在当前列表展示。库写入失败不丢失评分，可再次本地整理。读取接口不触发整理。详情与边界见[精选岗位库](job-library.md)。
 
-旧`local_api`样本仅用于历史对照。当前任务使用`data/direct_tasks`，不会读旧`data/search_tasks`的运行状态，也不会自动恢复旧BossHunter任务。
+## 求职进度
 
-当前仅保存诊断快照，不建立SQLAlchemy岗位库。每次新任务都会返回当前所见岗位，即使此前读过。Phase2才设计跨任务增量和去重。
+`ProgressStore`同时保存BOSS观测与手动面试机会，显式区分`boss_chat_dom`和`manual`来源。手动新增／编辑仅操作SQLite，支持渠道、带时区的面试时间、阶段、结果和备注；不启动浏览器或消耗采集额度。手动记录使用独立ID，不与BOSS记录自动合并，平台同步不会覆盖它们。旧库增量增加来源／渠道／时间列并保留已有数据。
 
-## 状态与安全
+已有BOSS岗位也允许直接手动约面，即使平台`interview_stage`仍为`none`。手动阶段与时间独立保存，展示及统计优先使用手动阶段，不补造平台信号或新增岗位；同步仅更新观测字段，保留用户维护的进度。
 
-任务状态为running/stopping/completed，结果单独记录：
+`ProgressSync`和`BossProgressReader`共用采集互斥与每日预算。显式同步时复用BOSS消息标签；没有则通过校验过的浏览器端点新建固定消息页，保留搜索页。遇登录／验证码停止，不自动登录。
 
-| 结果 | 含义 |
+从「有面试／有交换」分类读本次已加载会话，核验联系人及公司身份、消息区域更新和快照稳定。联系人仅在页面内比较，不保存姓名。只导出公司、岗位、明确系统信号和可关联时间；普通聊天、附件名和认证数据不导出。缺岗位或证据则不编造记录。
+
+SQLite检查点保存会话和列表状态摘要：已检查且未变化的会话免读，不占本次数量；变化会话更新原岗位并保留手工面试结果。成功记录和检查点在同一事务提交；失败／身份未确认不写成功检查点。缺字段或不符合条件但已核验的会话可单独记检查点，避免挡在新候选前面。只观察已加载列表，不声称覆盖全部历史。
+
+简历发送与被查看分别依据明确系统提示，聊天“已读”不算简历查看。时间取事件自身或上方消息分组原文，保留精度和采集日期，不补年份，不用同步时间回填。未见查看证据不等于未被打开。面试类别先标为待确认；邀请／确认和结果由用户维护，自动识别待真实样本。详见[求职进度](job-progress.md)。
+
+## 存储与接口
+
+| 位置 | 用途 |
 | --- | --- |
-| collected | 已读取指定批次 |
-| no_results | 页面明确出现无职位提示 |
-| exhausted | 页面明确提示没有更多，提前完成 |
-| load_failed | 无法确认初始列表或下一批，不作为成功0条 |
-| filter_failed | 选项不支持、筛选控件无法识别或选中编码集合未匹配，不读取该组岗位，停止后续组合 |
-| platform_restricted | 登录/验证码/访问限制，立即停止 |
-| page_changed | about:blank、离开搜索页、公开检索条件变化 |
-| quota_exhausted | JobPilot自己的当日读取预算耗尽 |
-| source_unavailable / collector_error | 无唯一搜索页、连接/DOM等异常 |
-| stopped / unknown | 用户停止，或服务重启导致读取中断 |
+| `data/settings/model.json` | 模型配置，Key未加密，仅后端读取 |
+| `data/resumes/files/`、`data/resumes/versions.db` | 简历原件、上传版本、唯一档案与最近解析状态 |
+| `data/direct_tasks/` | 岗位任务、DOM快照与阶段结果JSON |
+| `data/ai_reviews/` | 按采集任务保存的匹配报告JSON |
+| `data/library/library.db` | 达标岗位、完整JD及来源评分、阈值设置 |
+| `data/progress/progress.db` | BOSS及手动进度、渠道、面试时间、平台时间、手工结果、同步检查点 |
+| `data/progress/last_sync.json` | 最近同步状态与数量，不是进度主数据库 |
+| `data/direct_collector/` | 共享锁、每日额度设置与用量 |
 
-每批快照保留来源与缺失字段，失败也保留此前结果。只有显式POST任务才导航、读取岗位或滚动；检查状态只查询标签元数据。`GET /search/filter-options?city=...`只读筛选DOM与公开城市/行政区目录，按城市缓存，不点击、不导出岗位、不消耗额度；refresh=true强制更新。重启后不自动继续组合或滚动。异步HTTP及WebSocket不阻塞事件循环。
+| 接口组 | 主要职责 |
+| --- | --- |
+| `/health` | 健康检查 |
+| `/search` | 采集状态、原生选项、额度、任务、JD、复筛报告 |
+| `/settings/model` | 模型配置读取与保存，响应无Key |
+| `/resumes` | 上传、版本、原件下载、解析最新简历、当前档案 |
+| `/progress` | 本地进度、手动新增／编辑机会、增量同步、停止、手工面试结果 |
+| `/library` | 精选列表、详情、阈值、本地历史评分整理 |
 
-JobPilot实例之间用本地文件锁互斥；同一Chrome上的其他程序不受此锁管理，因此用户应先停止其他采集任务。检测到搜索条件变化时停止以防混入其他结果，不声称能阻止外部程序操作Chrome。
+完整实时接口契约由本地`/docs`展示。全量采集与评分仍以任务JSON保存，只有达标岗位进入精选SQLite，不建立全量低分岗位库。`DATABASE_URL`仍为预留配置，当前这些模块使用各自明确的本地目录。
 
-每日默认上限来自Settings.collector_daily_limit / COLLECTOR_DAILY_LIMIT，默认20；保存的`data/direct_collector/reading_settings.json`优先。上限与已用账本分离，修改上限不清空daily_batches.json。每次实际消耗从同一设置和账本计算remaining=max(0,limit-used)，不同实例共享；更改配置持有同一collector_lease，运行任务期间拒绝修改。
+## 运行与安全边界
 
-`GET /search/budget`只读本地额度，返回日期、上限、已用、剩余、耗尽状态、北京时间下次00:00及配置来源；不调用Chrome/CDP，不产生额度消耗。`PUT /search/budget`验证正整数并原子保存配置。前端在页面加载、任务轮询及发起读取/补齐/刷新之前查询，显示额度并阻止0额度或未知额度操作；显示值不预留额度，采集器仍逐次检查以处理其他实例竞争。跨日查询显示新一天的0用量，但只在实际消耗时写账本；损坏或未来日期账本明确报错，不能用默认0掩盖。
+`start.bat → scripts/start_jobpilot.py`检查服务身份、复用健康实例、提示端口冲突。Ctrl+C只清理本次启动的前后端，保留Chrome和复用服务。更新后端代码须先停止原实例，避免复用旧代码。启动与状态查询不会创建采集或模型任务。
 
-单次最多20批、低频等待、每批最多3次正常滚动及风险停止仍保留。失败尝试也计数。本地额度不是平台官方配额，与BossHunter账本独立，不修改其原记录。
+文件锁协调JobPilot实例，不能阻止其他工具或用户操作同一Chrome。所有浏览器读取共用可配置每日额度，默认20次；列表、详情、刷新、消息分类与会话读取按规则计次，失败尝试也计。更改上限不清空用量，不恢复任务；损坏账本不能当作零用量。
 
-岗位采集仅导出岗位区域，不导出整页HTML、输入值、存储或聊天文本。新增求职进度按用户显式授权，读取消息页中的公司、岗位及平台系统状态：系统原句只在页面内判定，导出有限状态信号；不返回普通聊天、联系人姓名、附件信息或凭证。进度单独保存到`data/progress/progress.db`，沿用CDP、浏览器互斥和每日预算；详细边界见[求职进度](job-progress.md)。状态判断可在页面内检测可见登录/验证提示，页面完整正文不返回。URL去查询/片段，前后端与调试端口限定本机，不为网站安全资源设置拦截规则。
-
-## 开发启动器
-
-开发启动器`start.bat → scripts/start_jobpilot.py`与采集任务分离：检查9222、后端端口和5173的服务身份，复用健康实例，端口被其他服务占用时停止启动而不杀进程。新启动的前后端为该启动器拥有，Ctrl+C仅终止这两个进程，保留Chrome和复用实例；后端一键模式不使用reload子进程，前端直接运行Node/Vite。缺少浏览器标签时只打开BOSS首页和本地工作台，不导航已有搜索页、不创建采集任务。日志在忽略的output/startup目录；check-only只读检查，no-open不打开标签。
-
-## 后续方向
-
-本机已有30条用户采集记录，已验证30条薪资还原；用户自动JD任务已保存4条描述。后续只读检查观察到第5条1395字JD因列表标题后缀不同被旧规则误判，现已按岗位URL和选中卡片修复，完整批次稳定性仍待继续验收。离线真实CDP测试覆盖两个异步更新面板、标题差异和无沟通/收藏/链接点击，全部网站请求由夹具应答。更多页面形态、独立详情页、SQLAlchemy/SQLite持久化及AI仍为Planned。
+模型请求会发送相关简历／JD文本到用户配置的服务，可能收费；业务数据本机保存不代表推理不出网。`.env`、数据库、简历、Chrome用户配置和诊断文件由Git忽略。浏览器保留登录状态，读取器不导出Cookie或Token，不绕过安全验证，不发送消息、简历或面试回复。

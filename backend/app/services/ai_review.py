@@ -3,6 +3,7 @@ import json
 import re
 from pathlib import Path
 from typing import Literal
+from datetime import datetime, timezone
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -97,11 +98,12 @@ def review_failure(exc: Exception) -> dict:
 
 
 class ReviewService:
-    def __init__(self, root: Path, model_call=call_json_model):
+    def __init__(self, root: Path, model_call=call_json_model, on_completed=None):
         self.root = root
         self.running: dict[str, dict] = {}
         self.workers: set[asyncio.Task] = set()
         self.model_call = model_call
+        self.on_completed=on_completed
 
     def get(self, task_id):
         if task_id in self.running:
@@ -153,6 +155,17 @@ class ReviewService:
                     result["excluded"].append({**entry, **review_failure(exc)})
                 finally:
                     result["processed"] += 1
+            result['completed_at']=datetime.now(timezone.utc).isoformat()
+            result['model']=settings.get('model')
+            if self.on_completed:
+                # 先持久化本次完整评分，再整理岗位库，避免并发历史整理读到上次旧评分。
+                self.root.mkdir(parents=True,exist_ok=True)
+                saved=self.root/f'{task.id}.json'
+                staged=saved.with_suffix('.tmp')
+                staged.write_text(json.dumps({**result,'state':'completed'},ensure_ascii=False),encoding='utf-8')
+                staged.replace(saved)
+                try:result['library']=await self.on_completed(task,{**result,'state':'completed'})
+                except Exception:result['library']={'state':'failed','message':'评分已完成，但精选岗位入库失败；可在岗位库中重新整理已有评分，不必重新调用模型。'}
             result["state"] = "completed"
         except (Exception, asyncio.CancelledError):
             result.update(state="failed", message="复筛中断，未自动重试。")
