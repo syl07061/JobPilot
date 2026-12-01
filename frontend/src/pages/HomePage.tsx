@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { collectorStatus, getPreview, getTask, startSearch, stopSearch, refreshCurrent, readJobDetail, startAutoDetails, getBudget, setDailyLimit, getFilterOptions } from '../api/search'
 import ResultsWorkspace, { states } from '../components/ResultsWorkspace'
@@ -11,22 +11,29 @@ import JobProgress from '../components/JobProgress'
 import JobLibrary from '../components/JobLibrary'
 import LibrarySettings from '../components/LibrarySettings'
 import TiltTile from '../components/TiltTile'
+import CommandPalette from '../components/CommandPalette'
+import type { CommandItem } from '../components/CommandPalette'
+import { useToast } from '../components/Toast'
 import type { CollectorStatus, Preview, SearchTask, ReadingBudget, FilterOptions, NativeFilters } from '../types/search'
 
 
 const workspace = {
-  filters: { label: '筛选条件', title: '筛选条件' },
-  results: { label: '采集结果', title: '采集结果' },
-  resumes: { label: '简历上传', title: '简历档案' },
-  review: { label: 'AI 复筛', title: 'AI 岗位复筛' },
-  progress: { label: '求职进度', title: '求职进度' },
-  library: { label: '精选岗位库', title: '精选岗位库' },
-  config: { label: '配置', title: '工作台配置' },
+  filters: { label: '筛选条件', title: '筛选条件', description: '先在专用 Chrome 登录并搜索关键词，再设置读取范围。' },
+  results: { label: '采集结果', title: '采集结果', description: '查看列表与 JD 读取结果，逐岗位确认信息。' },
+  resumes: { label: '简历上传', title: '简历档案', description: '上传简历并解析个人档案，作为 AI 复筛的依据。' },
+  review: { label: 'AI 复筛', title: 'AI 岗位复筛', description: '用当前简历评估岗位匹配度，并整理精选岗位。' },
+  progress: { label: '求职进度', title: '求职进度', description: '跟踪简历交换、面试与约面状态。' },
+  library: { label: '精选岗位库', title: '精选岗位库', description: '浏览评分达标的精选岗位，集中管理意向机会。' },
+  config: { label: '配置', title: '工作台配置', description: '管理模型连接、入库规则与读取额度。' },
 } as const
 const tabs = ['filters', 'results', 'resumes', 'review', 'library', 'progress', 'config'] as const
 
 export default function HomePage() {
   const [tab,setTab]=useState<keyof typeof workspace>('filters')
+  const toast = useToast()
+  const [paletteOpen,setPaletteOpen]=useState(false)
+  const tabsRef = useRef<HTMLDivElement>(null)
+  const [indicator, setIndicator] = useState<{x:number;y:number;w:number;h:number}|null>(null)
   const [pages, setPages] = useState(1)
   const [filterOptions, setFilterOptions] = useState<FilterOptions | null>(null)
   const [filters, setFilters] = useState<NativeFilters>({city:'',job_type:['0'],salary:['0'],experience:['0'],regions:[]})
@@ -45,7 +52,30 @@ export default function HomePage() {
   const [savingLimit, setSavingLimit] = useState(false)
   const [budgetLoading, setBudgetLoading] = useState(true)
   const [budgetError, setBudgetError] = useState('')
-  const [budgetNotice, setBudgetNotice] = useState('')
+
+  useLayoutEffect(() => {
+    const list = tabsRef.current
+    if (!list) return
+    const measure = () => {
+      const active = list.querySelector<HTMLElement>(`#tab-${tab}`)
+      if (active) setIndicator({ x: active.offsetLeft, y: active.offsetTop, w: active.offsetWidth, h: active.offsetHeight })
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    window.addEventListener('resize', measure)
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure) }
+  }, [tab])
+
+  useEffect(() => {
+    function handleShortcut(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+      event.preventDefault()
+      setPaletteOpen(open => !open)
+    }
+    window.addEventListener('keydown', handleShortcut)
+    return () => window.removeEventListener('keydown', handleShortcut)
+  }, [])
 
   async function refreshBudget() {
     setBudgetLoading(true)
@@ -68,12 +98,12 @@ export default function HomePage() {
   async function saveLimit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!Number.isSafeInteger(dailyLimit) || dailyLimit < 1) { setBudgetError('每日上限必须是正整数'); return }
-    setSavingLimit(true); setBudgetNotice('')
+    setSavingLimit(true)
     try {
       const value = await setDailyLimit(dailyLimit)
       setBudget(value); setDailyLimitDraft(value.daily_limit); setBudgetError('')
       setError('')
-      setBudgetNotice(`上限已保存为 ${value.daily_limit} 次；今日已用 ${value.used} 次，计数未清空。`)
+      toast(`上限已保存为 ${value.daily_limit} 次；今日已用 ${value.used} 次，计数未清空。`)
     } catch (err) { setBudgetError(err instanceof Error ? err.message : '保存失败') }
     finally { setSavingLimit(false) }
   }
@@ -154,8 +184,11 @@ export default function HomePage() {
   }
 
   async function loadPreview() {
-    try { setPreview(await getPreview()); setMode('preview'); setSelected(null); setError('') }
-    catch (err) { setError(err instanceof Error ? err.message : '无法读取样本') }
+    try {
+      const value = await getPreview()
+      setPreview(value); setMode('preview'); setSelected(null); setError('')
+      return value
+    } catch (err) { setError(err instanceof Error ? err.message : '无法读取样本'); throw err }
   }
 
   async function stop() {
@@ -180,10 +213,55 @@ export default function HomePage() {
     finally { setEnriching(false) }
   }
 
+  const shortcut = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘ K' : 'Ctrl K'
+  const commands: CommandItem[] = [
+    ...tabs.map(id => ({
+      id: `workspace-${id}`,
+      label: workspace[id].title,
+      hint: workspace[id].description,
+      group: '工作区' as const,
+      icon: id,
+      run: () => setTab(id),
+    })),
+    {
+      id: 'refresh-budget', label: '刷新剩余额度', hint: '重新读取今日可用读取次数', group: '操作', icon: 'refresh',
+      run: () => {
+        void refreshBudget()
+          .then(value => toast(`剩余额度已刷新：${value.remaining} 次。`))
+          .catch(error => toast(error instanceof Error ? error.message : '额度刷新失败。', 'error'))
+      },
+    },
+    {
+      id: 'check-chrome', label: '检查专用 Chrome', hint: '确认 BOSS 搜索页是否就绪', group: '操作', icon: 'check',
+      run: () => {
+        void collectorStatus()
+          .then(value => {
+            setStatus(value)
+            toast(value.available ? '专用 Chrome 已连接，可读取搜索页。' : value.message || '搜索页未就绪。', value.available ? 'success' : 'info')
+          })
+          .catch(() => toast('Chrome 连接检查失败。', 'error'))
+      },
+    },
+    {
+      id: 'preview', label: '查看历史样本', hint: '打开最近一次保存的历史岗位', group: '操作', icon: 'results',
+      run: () => {
+        void loadPreview()
+          .then(() => { setTab('results'); toast('已打开历史样本。', 'info') })
+          .catch(() => toast('无法读取历史样本。', 'error'))
+      },
+    },
+  ]
+
   return <div className="workspace-shell">
     <aside className="workspace-sidebar">
       <div className="workspace-brand"><span className="brand-icon"><WorkspaceIcon name="brand"/></span><strong>JobPilot<span>.</span></strong></div>
-      <div className="workspace-tabs" role="tablist" aria-label="工作台栏目">
+      <button className="command-trigger" type="button" onClick={()=>setPaletteOpen(true)} aria-label={`快速跳转（${shortcut}）`}>
+        <WorkspaceIcon name="search"/><span>快速跳转</span><kbd>{shortcut}</kbd>
+      </button>
+      <div className="sidebar-caption">工作区</div>
+      <div className="workspace-tabs" role="tablist" aria-label="工作台栏目" ref={tabsRef}>
+      <span className="nav-indicator" aria-hidden="true" data-ready={indicator ? 'true' : 'false'}
+        style={indicator ? { transform: `translate(${indicator.x}px, ${indicator.y}px)`, width: indicator.w, height: indicator.h } : undefined}/>
       {tabs.map((id,index)=><button key={id} id={`tab-${id}`} role="tab" tabIndex={tab===id ? 0 : -1} aria-selected={tab===id} aria-controls={`panel-${id}`} onClick={()=>setTab(id)} onKeyDown={event=>{
         if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return
         event.preventDefault()
@@ -195,7 +273,10 @@ export default function HomePage() {
     </aside>
     <main>
     <header className="page-header">
-      <h1>{workspace[tab].title}</h1>
+      <div className="page-heading" key={tab}>
+        <h1>{workspace[tab].title}</h1>
+        <p>{workspace[tab].description}</p>
+      </div>
       <div className="page-actions">
         {tab==='results' && task && <span className="status-badge" data-state={task.state}>{states[task.state]}{task.state==='running' && task.phase==='details' ? ' · 获取 JD' : ''}</span>}
         {tab==='filters' && <><span className="header-quota">剩余 <strong>{budget?.remaining??'—'}</strong> 次</span><button className="primary" form="search-filters" disabled={busy || quotaBlocked || loadingFilters || !regionsReady || plannedBatches>20 || !status?.available}>{submitting ? '正在启动…' : '开始读取'}</button></>}
@@ -228,7 +309,6 @@ export default function HomePage() {
       <details className="operating-notes"><summary>计数与重置规则</summary><p className="note">JobPilot 本地上限，非 BOSS 官方额度。列表、刷新和 JD 共用计数，失败也计次；修改上限不清空记录。</p>{budget&&<p className="note">{budget.date} · 北京时间每日 00:00 换日 · {budget.limit_source==='local_settings'?'本地设置':'环境默认值'}</p>}</details>
       {budget?.exhausted && <p className="notice">今日剩余0次；可调整上限并保存，保存不会自动开始或恢复任务。</p>}
       {budgetError && <p role="alert" className="error">{budgetError}</p>}
-      {budgetNotice && <p role="status">{budgetNotice}</p>}
     </section>
     {tab==='config' && <LibrarySettings/>}
     </div>
@@ -236,7 +316,7 @@ export default function HomePage() {
     <div role="tabpanel" id="panel-filters" aria-labelledby="tab-filters" hidden={tab!=='filters'}>
     <div className="filter-workspace">
     <section className="panel filter-main">
-      <div className="section-heading"><div><h2>岗位初筛条件</h2><p>先在专用 Chrome 登录并搜索关键词，再设置读取范围。</p></div></div>
+      <div className="section-heading"><div><h2>岗位初筛条件</h2><p>选择城市、读取批次与平台原生筛选条件。</p></div></div>
       <form id="search-filters" onSubmit={event => void submit(event)} className="filter-form">
         <label>工作城市<select aria-label="工作城市" required value={filters.city} disabled={busy} onChange={e=>setFilters({...filters,city:e.target.value,regions:[]})}>
           <option value="">请选择城市</option>{filterOptions?.cities.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
@@ -264,10 +344,11 @@ export default function HomePage() {
     </div>
     <div role="tabpanel" id="panel-results" aria-labelledby="tab-results" hidden={tab!=='results'}>
       <ResultsWorkspace task={task} preview={mode==='preview' ? preview : null} budget={budget} jobs={jobs} current={current}
-        busy={busy || quotaBlocked} onSelect={setSelected} onPreview={() => void loadPreview()}
+        busy={busy || quotaBlocked} onSelect={setSelected} onPreview={() => void loadPreview().catch(() => {})}
         onShowTask={() => { setMode('task'); setSelected(null) }} onStop={() => void stop()}
         onRefresh={() => void enrich()} onAutoDetails={() => void autoDetails()} onReadJD={id => void enrich(id)}/>
     </div>
     </main>
+    <CommandPalette open={paletteOpen} onClose={()=>setPaletteOpen(false)} commands={commands}/>
   </div>
 }

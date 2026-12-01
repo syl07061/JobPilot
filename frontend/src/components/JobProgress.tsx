@@ -5,6 +5,7 @@ import type {BossEventTime} from '../api/progress'
 import ManualProgressForm,{localTime} from './ManualProgressForm'
 import {stages,results} from './progressLabels'
 import TiltTile from './TiltTile'
+import {useToast} from './Toast'
 
 function EventTime({value}:{value:BossEventTime|null|undefined}){
   if(!value)return <>未获取</>
@@ -35,13 +36,14 @@ function InterviewEditor({item,onSaved}:{item:ProgressRecord;onSaved:(item:Progr
 }
 
 export default function JobProgress(){
+  const toast=useToast()
   const [data,setData]=useState<ProgressData|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true)
   const [limit,setLimit]=useState(5),[starting,setStarting]=useState(false),[filter,setFilter]=useState('all')
-  const [adding,setAdding]=useState(false),[notice,setNotice]=useState(''),[source,setSource]=useState('all')
+  const [adding,setAdding]=useState(false),[source,setSource]=useState('all')
   async function refresh(){const value=await getProgress();setData(value);setError('')}
   function manualSaved(item:ProgressRecord,created=false){
     setData(old=>old?{...old,items:[item,...old.items.filter(row=>row.id!==item.id)]}:old)
-    if(created){setAdding(false);setFilter('all');setSource('all');setNotice('已手动添加面试机会，保存在本地数据库。')}
+    if(created){setAdding(false);setFilter('all');setSource('all');toast('已手动添加面试机会，保存在本地数据库。')}
     if(!data)void refresh().catch(()=>setError('记录已保存，但列表刷新失败，请稍后刷新本地记录。'))
   }
   useEffect(()=>{
@@ -66,9 +68,8 @@ export default function JobProgress(){
     <div className="progress-actions-grid" data-adding={adding}>
     <section className="panel manual-opportunity"><div className="section-heading"><h2>其他渠道的机会</h2></div>
       <p className="note">记录内推、微信或其他平台的面试机会。</p>
-      <button className="primary" disabled={adding} onClick={()=>{setAdding(true);setNotice('')}}>手动添加机会</button>
+      <button className="primary" disabled={adding} onClick={()=>setAdding(true)}>手动添加机会</button>
       {adding&&<ManualProgressForm onSaved={item=>manualSaved(item,true)} onCancel={()=>setAdding(false)}/>}
-      {notice&&<p className="notice" role="status">{notice}</p>}
     </section>
     <section className="panel progress-sync"><div className="section-heading"><h2>BOSS 进度同步</h2><button disabled={loading||running} onClick={()=>void refresh().catch(e=>setError(e.message))}>刷新本地记录</button></div>
       <div className="progress-sync-actions"><label>本次最多读取新／变化会话<input type="number" min={1} max={20} step={1} value={limit} disabled={running} onChange={e=>setLimit(Number(e.target.value))}/></label>

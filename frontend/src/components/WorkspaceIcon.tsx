@@ -7,9 +7,15 @@ const paths = {
   progress: 'M4 5h16v15H4zM8 3v4m8-4v4M8 12l2 2 5-5M8 17h8',
   library: 'M4 4h16v17H4zM8 4v17m3-12h6m-6 4h6m-6 4h4',
   config: 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3Zm6 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',
+  search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm10 15.5-5.2-5.2',
+  arrow: 'M5 12h14m-5-5 5 5-5 5',
+  refresh: 'M20 11a8 8 0 1 0-2.4 5.7M20 4v7h-7',
+  check: 'M4 12.5 9 17.5 20 6.5',
 } as const
 
-export default function WorkspaceIcon({ name }: { name: keyof typeof paths }) {
+export type WorkspaceIconName = keyof typeof paths
+
+export default function WorkspaceIcon({ name }: { name: WorkspaceIconName }) {
   return <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
     stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]}/></svg>
 }

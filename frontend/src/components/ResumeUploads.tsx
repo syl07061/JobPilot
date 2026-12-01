@@ -2,13 +2,15 @@ import {useEffect,useState} from 'react'
 import type {FormEvent} from 'react'
 import ResumeProfile from './ResumeProfile'
 import type {ProfileState} from './ResumeProfile'
+import {useToast} from './Toast'
 
 interface ResumeVersion {id:string;version:number;filename:string;extension:string;size_bytes:number;uploaded_at:string;parsed:boolean}
 
 export default function ResumeUploads(){
+  const toast=useToast()
   const [items,setItems]=useState<ResumeVersion[]>([]),[file,setFile]=useState<File|null>(null)
   const [loading,setLoading]=useState(true),[uploading,setUploading]=useState(false)
-  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[inputKey,setInputKey]=useState(0)
+  const [error,setError]=useState(''),[inputKey,setInputKey]=useState(0)
   const [profile,setProfile]=useState<ProfileState|null>(null),[parsing,setParsing]=useState(false)
   const [dragging,setDragging]=useState(false)
   async function loadProfile(){
@@ -37,7 +39,7 @@ export default function ResumeUploads(){
     return ()=>{controller.abort();clearTimeout(timer)}
   },[profile?.attempt?.job_id,profile?.attempt?.state])
   async function parseLatest(){
-    setParsing(true);setError('');setNotice('')
+    setParsing(true);setError('')
     try{const response=await fetch('/api/resumes/parse-latest',{method:'POST'});const value=await response.json()
       if(!response.ok)throw new Error(typeof value.detail==='string' ? value.detail : '解析启动失败')
       setProfile(value)
@@ -45,7 +47,7 @@ export default function ResumeUploads(){
     finally{setParsing(false)}
   }
   async function upload(event:FormEvent){
-    event.preventDefault();setError('');setNotice('')
+    event.preventDefault();setError('')
     if(!file){setError('请先选择简历文件');return}
     if(!/\.(pdf|docx?)$/i.test(file.name)){setError('仅支持PDF、DOC、DOCX文件');return}
     if(file.size===0 || file.size>10*1024*1024){setError('请选择非空且不超过10MB的文件');return}
@@ -56,7 +58,7 @@ export default function ResumeUploads(){
       const result=await response.json()
       if(!response.ok)throw new Error(typeof result.detail==='string' ? result.detail : '上传失败')
       setItems(previous=>[result,...previous.filter(r=>r.id!==result.id)].sort((a,b)=>b.version-a.version))
-      setFile(null);setInputKey(k=>k+1);setNotice(`简历版本 V${result.version} 已保存，尚未解析。`)
+      setFile(null);setInputKey(k=>k+1);toast(`简历版本 V${result.version} 已保存，尚未解析。`)
       try{await loadProfile()}catch{setError('文件已上传，但档案状态刷新失败，请刷新版本列表核对。')}
     }catch(err){setError((err instanceof Error ? err.message : '上传失败')+'。未自动重传；可刷新列表确认是否已保存。')}
     finally{setUploading(false)}
@@ -87,7 +89,7 @@ export default function ResumeUploads(){
       </div>
       <p className="resume-privacy-note">点击解析会将简历文字发送给已配置的大模型，可能产生 API 费用。上传和下载本身不调用 AI。</p>
       {profile?.attempt && <div role="status" className={`resume-parse-status ${profile.attempt.state==='failed' ? 'failed' : profile.attempt.state==='completed' ? 'completed' : 'running'}`}><strong>解析 V{profile.attempt.version} · {profile.attempt.state==='running' ? '进行中' : profile.attempt.state==='completed' ? '已完成' : '失败'}</strong><span>{profile.attempt.message}</span></div>}
-      {error && <p role="alert" className="error">{error}</p>}{notice && <p role="status" className="resume-upload-notice">{notice}</p>}
+      {error && <p role="alert" className="error">{error}</p>}
     </section>
     <div className="resume-content-grid">
     <ResumeProfile state={profile}/>

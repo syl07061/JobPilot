@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react'
 import type {FormEvent} from 'react'
+import {useToast} from './Toast'
 
 interface ModelConfig {base_url:string;model:string;has_api_key:boolean;configured:boolean;source:string}
 async function request(options?:RequestInit):Promise<ModelConfig>{
@@ -10,10 +11,11 @@ async function request(options?:RequestInit):Promise<ModelConfig>{
 }
 
 export default function ModelSettings(){
+  const toast=useToast()
   const [saved,setSaved]=useState<ModelConfig|null>(null)
   const [url,setUrl]=useState(''),[model,setModel]=useState(''),[key,setKey]=useState('')
   const [clear,setClear]=useState(false),[busy,setBusy]=useState(true)
-  const [error,setError]=useState(''),[notice,setNotice]=useState('')
+  const [error,setError]=useState('')
   async function load(){
     setBusy(true);setError('')
     try{const data=await request();setSaved(data);setUrl(data.base_url);setModel(data.model)}
@@ -22,11 +24,11 @@ export default function ModelSettings(){
   }
   useEffect(()=>{void load()},[])
   async function save(event:FormEvent){
-    event.preventDefault();setBusy(true);setError('');setNotice('')
+    event.preventDefault();setBusy(true);setError('')
     try{
       const data=await request({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_url:url,model,api_key:key || null,clear_api_key:clear})})
       setSaved(data);setUrl(data.base_url);setModel(data.model);setKey('');setClear(false)
-      setNotice('模型配置已保存。尚未发起模型请求或验证连通性。')
+      toast('模型配置已保存。尚未发起模型请求或验证连通性。')
     }catch(err){setKey('');setError(err instanceof Error ? err.message : '保存失败')}
     finally{setBusy(false)}
   }
@@ -41,6 +43,6 @@ export default function ModelSettings(){
         <button type="button" disabled={busy} onClick={()=>void load()}>重新读取配置</button></div>
     </form>
     <details className="operating-notes"><summary>密钥保存说明</summary><p className="note">Key 留空保留原值。密钥以未加密文件保存在本机后端，不回传前端、不存入浏览器，由 Git 忽略。</p></details>
-    {error && <p role="alert" className="error">{error}</p>}{notice && <p role="status">{notice}</p>}
+    {error && <p role="alert" className="error">{error}</p>}
   </section>
 }

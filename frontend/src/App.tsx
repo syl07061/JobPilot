@@ -1,5 +1,6 @@
 import HomePage from './pages/HomePage'
+import { ToastProvider } from './components/Toast'
 
 export default function App() {
-  return <HomePage />
+  return <ToastProvider><HomePage /></ToastProvider>
 }

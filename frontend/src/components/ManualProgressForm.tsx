@@ -2,6 +2,7 @@ import {useId,useState} from 'react'
 import {addManualProgress,editManualProgress} from '../api/progress'
 import type {ManualProgressInput,ProgressRecord,Result} from '../api/progress'
 import {stages,results} from './progressLabels'
+import {useToast} from './Toast'
 
 // datetime-local显示本地时间；提交时带时区，避免后端把北京时间当成UTC。
 export function localTime(value:string|null|undefined){
@@ -11,19 +12,20 @@ export function localTime(value:string|null|undefined){
 }
 
 export default function ManualProgressForm({item,onSaved,onCancel}:{item?:ProgressRecord;onSaved:(item:ProgressRecord)=>void;onCancel?:()=>void}){
+  const toast=useToast()
   const id=useId()
   const [company,setCompany]=useState(item?.company||''),[title,setTitle]=useState(item?.job_title||''),[channel,setChannel]=useState(item?.channel||'')
   const [time,setTime]=useState(localTime(item?.interview_at)),[stage,setStage]=useState<ManualProgressInput['interview_stage']>(item?.interview_stage==='none'?'detected':item?.interview_stage||'invited')
   const [result,setResult]=useState<Result>(item?.result||'pending'),[note,setNote]=useState(item?.note||'')
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('')
+  const [busy,setBusy]=useState(false),[error,setError]=useState('')
   async function save(){
     if(busy)return
     if(!company.trim()){setError('请填写公司名称。');return}
-    setBusy(true);setError('');setMessage('')
+    setBusy(true);setError('')
     try{
       const body:ManualProgressInput={company:company.trim(),job_title:title.trim(),channel:channel.trim(),interview_at:time?new Date(time).toISOString():null,interview_stage:stage,result,note:note.trim()}
       const saved=item?await editManualProgress(item.id,body):await addManualProgress(body)
-      onSaved(saved);setMessage('面试信息已保存。')
+      onSaved(saved);toast('面试信息已保存。')
     }catch(e){setError((e as Error).message)}finally{setBusy(false)}
   }
   return <form className="progress-manual-form" aria-label={item?'编辑手动面试机会':'手动添加面试机会'} onSubmit={e=>{e.preventDefault();void save()}}>
@@ -38,6 +40,6 @@ export default function ManualProgressForm({item,onSaved,onCancel}:{item?:Progre
     </div></fieldset>
     <p className="note" id={id}>时间按当前设备时区（{Intl.DateTimeFormat().resolvedOptions().timeZone}）填写与展示；未确定可留空。仅保存本地记录，不联系招聘方。</p>
     <div className="progress-manual-actions"><button className="primary" type="submit" disabled={busy}>{busy?'正在保存…':item?'保存手动记录':'添加到求职进度'}</button>{onCancel&&<button type="button" disabled={busy} onClick={onCancel}>取消添加</button>}</div>
-    {error&&<p className="error" role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
+    {error&&<p className="error" role="alert">{error}</p>}
   </form>
 }

@@ -2,12 +2,14 @@ import {useEffect,useState} from 'react'
 import {listLibrary,libraryDetail,importScoredJobs,deleteLibraryJob} from '../api/library'
 import type {LibraryList,LibraryDetail} from '../api/library'
 import JobDetail,{jobSalary} from './JobDetail'
+import {useToast} from './Toast'
 
 export default function JobLibrary(){
+  const toast=useToast()
   const [data,setData]=useState<LibraryList|null>(null),[detail,setDetail]=useState<LibraryDetail|null>(null)
   const [selected,setSelected]=useState<string|null>(null),[draft,setDraft]=useState(''),[query,setQuery]=useState(''),[offset,setOffset]=useState(0)
   const [version,setVersion]=useState(0),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[detailLoading,setDetailLoading]=useState(false)
-  const [error,setError]=useState(''),[notice,setNotice]=useState('')
+  const [error,setError]=useState('')
   const [pendingDelete,setPendingDelete]=useState<string|null>(null),[deleting,setDeleting]=useState(false)
   useEffect(()=>{
     const controller=new AbortController();setLoading(true);setError('')
@@ -21,15 +23,15 @@ export default function JobLibrary(){
     return()=>controller.abort()
   },[selected,version])
   async function organize(){
-    setBusy(true);setError('');setNotice('')
-    try{const result=await importScoredJobs();setNotice(`${result.message} 新增 ${result.added}、更新 ${result.updated}、移出 ${result.removed}、跳过 ${result.skipped} 项来源。`);setOffset(0);setVersion(v=>v+1)}catch(e){setError((e as Error).message)}finally{setBusy(false)}
+    setBusy(true);setError('')
+    try{const result=await importScoredJobs();toast(`${result.message} 新增 ${result.added}、更新 ${result.updated}、移出 ${result.removed}、跳过 ${result.skipped} 项来源。`);setOffset(0);setVersion(v=>v+1)}catch(e){setError((e as Error).message)}finally{setBusy(false)}
   }
   async function remove(){
     if(!pendingDelete||deleting)return
     setDeleting(true);setError('')
     try{
       await deleteLibraryJob(pendingDelete)
-      setNotice('已从精选岗位库删除；之后整理或复筛不会自动加入。原采集任务和评分文件保留。')
+      toast('已从精选岗位库删除；之后整理或复筛不会自动加入。原采集任务和评分文件保留。')
       setPendingDelete(null);setSelected(null);setDetail(null)
       if(data?.items.length===1&&offset>0)setOffset(n=>Math.max(0,n-30))
       else setVersion(v=>v+1)
@@ -39,7 +41,7 @@ export default function JobLibrary(){
     <section className="panel"><div className="section-heading"><h2>入库评分 &gt; {data?.score_threshold??'—'} 分</h2><div className="library-actions"><button disabled={busy||loading||deleting} onClick={()=>setVersion(v=>v+1)}>刷新岗位库</button><button className="primary" disabled={busy||deleting} onClick={()=>void organize()}>{busy?'正在整理…':'整理已有评分入库'}</button></div></div>
     {data&&!data.profile_current&&<p className="notice">请先在「简历上传」解析最新简历。旧简历评分不冒充当前匹配结果。</p>}
     {!!data?.stale_count&&<p className="notice">有 {data.stale_count} 条旧简历或旧规则的库内评分未在当前列表展示，请重新复筛后整理。</p>}
-    {notice&&<p role="status" className="notice">{notice}</p>}{error&&<p role="alert" className="error">{error}</p>}
+    {error&&<p role="alert" className="error">{error}</p>}
     <form className="library-search" onSubmit={e=>{e.preventDefault();if(deleting)return;setOffset(0);setQuery(draft.trim());setVersion(v=>v+1)}}><label>搜索精选岗位<input placeholder="岗位名称或公司" value={draft} disabled={deleting} onChange={e=>setDraft(e.target.value)}/></label><button disabled={loading||deleting}>搜索</button><span>{data?.total??0} 个当前精选岗位 · 按匹配度排序</span></form>
     <details className="operating-notes"><summary>入库规则</summary><p className="note">新复筛成功后自动入库；整理已有评分只读取本地当前有效来源，不访问BOSS、不调用模型。阈值可在「配置」修改；低分、失败或过期评分不入库。</p></details>
     </section>
